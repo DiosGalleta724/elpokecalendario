@@ -50,6 +50,10 @@ input[type=file]{width:100%;color:var(--mut);font-size:.8rem}
 .btn{border:0;border-radius:10px;padding:8px 14px;font:800 .9rem var(--body);cursor:pointer;background:#2c1850;color:var(--txt)}
 .btn.p{background:linear-gradient(90deg,var(--acc),var(--acc2));color:#1a0d2e}
 .btn.d{background:#4a1530}
+#sug{display:flex;flex-direction:column;gap:4px;margin-top:6px;max-height:210px;overflow:auto}
+.sg{display:flex;align-items:center;gap:10px;border:1px solid var(--line);background:#120824;color:var(--txt);border-radius:8px;padding:4px 8px;cursor:pointer;font:700 .85rem var(--body);text-align:left}
+.sg:hover{border-color:var(--acc2)}
+.th{width:30px;height:40px;border-radius:4px;background:#2c1850 center/cover;flex:none}
 #prev{height:70px;border-radius:8px;margin-top:8px;background:#120824 center/cover;display:none}
 .err{color:#ff8fa8;font-size:.8rem;min-height:1em;margin-top:8px}
 /* tarjeta ampliada */
@@ -95,18 +99,18 @@ input[type=file]{width:100%;color:var(--mut);font-size:.8rem}
 
 <dialog id="editor">
   <h2 id="etitle"></h2>
-  <label>Juego o temática</label><input type="text" id="n" maxlength="60">
+  <label>Juego o temática (busca la portada de Twitch sola)</label><input type="text" id="n" maxlength="60" autocomplete="off"><div id="sug"></div>
   <label>Hora del directo</label><input type="time" id="t">
   <label>Descripción / más info</label><textarea id="d" maxlength="400"></textarea>
-  <label>Imagen (subir archivo)</label><input type="file" id="f" accept="image/*">
-  <label>…o pegar enlace de imagen</label><input type="url" id="url" placeholder="https://…">
+  <label>…o sube tu propia imagen</label><input type="file" id="f" accept="image/*">
+  <label>…o pega un enlace de imagen</label><input type="url" id="url" placeholder="https://…">
   <div id="prev"></div>
   <div class="err" id="eerr"></div>
   <div class="row"><button class="btn d" id="del">Vaciar día</button><button class="btn" id="ec">Cancelar</button><button class="btn p" id="es">Guardar</button></div>
 </dialog>
 
 <script>
-const API="/api/calendar", $=id=>document.getElementById(id);
+const API="/.netlify/functions/calendar", $=id=>document.getElementById(id);
 const MESES=["enero","febrero","marzo","abril","mayo","junio","julio","agosto","septiembre","octubre","noviembre","diciembre"];
 const now=new Date();
 let cur={y:now.getFullYear(),m:now.getMonth()}, data={}, creds=null, editDay=null, img="", rows=5;
@@ -170,7 +174,8 @@ $("cedit").onclick=()=>{$("card").close();openEditor(editDay)};
 
 async function post(body){
   const r=await fetch(API,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
-  const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(j.error||"Error");return j;
+  let j;try{j=await r.json()}catch{throw new Error("La función del servidor no está desplegada. Despliega con GitHub o con la CLI de Netlify (no arrastrando la carpeta). Mira LEEME.txt")}
+  if(!r.ok)throw new Error(j.error||"Error");return j;
 }
 $("secret").onclick=()=>{if(creds){document.body.classList.add("edit")}else{$("lerr").textContent="";$("login").showModal();$("u").focus()}};
 $("lc").onclick=()=>$("login").close();
@@ -178,7 +183,7 @@ $("lok").onclick=async()=>{
   const c={user:$("u").value,pass:$("p").value};
   try{await post({...c,action:"login"});creds=c;sessionStorage.setItem("c",JSON.stringify(c));
     document.body.classList.add("edit");$("login").close();$("p").value=""}
-  catch(e){$("lerr").textContent=e.message}
+  catch(e){$("lerr").textContent=e.message=="Failed to fetch"?"Sin conexión con el servidor":e.message}
 };
 $("p").onkeydown=e=>{if(e.key=="Enter")$("lok").click()};
 $("exit").onclick=()=>{creds=null;sessionStorage.removeItem("c");document.body.classList.remove("edit")};
@@ -188,7 +193,7 @@ function openEditor(d){
   editDay=d;const it=data[d]||{};
   $("etitle").textContent=`${d} de ${MESES[cur.m]}`;
   $("n").value=it.name||"";$("t").value=it.time||"";$("d").value=it.desc||"";
-  img=it.image||"";$("url").value=/^https?:/.test(img)?img:"";$("f").value="";$("eerr").textContent="";
+  img=it.image||"";imgAuto=false;$("sug").textContent="";$("url").value=/^https?:/.test(img)?img:"";$("f").value="";$("eerr").textContent="";
   setPrev();$("editor").showModal();
 }
 $("f").onchange=e=>{
@@ -197,10 +202,10 @@ $("f").onchange=e=>{
     const W=480,H=640,c=document.createElement("canvas");c.width=W;c.height=H;
     const s=Math.max(W/im.width,H/im.height),w=im.width*s,h=im.height*s;
     c.getContext("2d").drawImage(im,(W-w)/2,(H-h)/2,w,h);
-    img=c.toDataURL("image/jpeg",.7);$("url").value="";setPrev();URL.revokeObjectURL(im.src);
+    img=c.toDataURL("image/jpeg",.7);imgAuto=false;$("url").value="";setPrev();URL.revokeObjectURL(im.src);
   };im.src=URL.createObjectURL(f);
 };
-$("url").oninput=e=>{img=e.target.value.trim();setPrev()};
+$("url").oninput=e=>{img=e.target.value.trim();imgAuto=false;setPrev()};
 $("ec").onclick=()=>$("editor").close();
 async function save(entry){
   try{
@@ -208,9 +213,30 @@ async function save(entry){
     entry?data[editDay]=entry:delete data[editDay];$("editor").close();render();
   }catch(e){$("eerr").textContent=e.message}
 };
-$("es").onclick=()=>{const name=$("n").value.trim(),time=$("t").value,desc=$("d").value.trim();
-  if(!name&&!img&&!desc&&!time)return save(null);save({name,image:img,time,desc})};
+$("es").onclick=async()=>{
+  const name=$("n").value.trim(),time=$("t").value,desc=$("d").value.trim();
+  if(name&&!img){$("eerr").textContent="Buscando portada…";const r=await find(name);if(r[0])img=r[0].image;$("eerr").textContent=""}
+  if(!name&&!img&&!desc&&!time)return save(null);save({name,image:img,time,desc});
+};
 $("del").onclick=()=>save(null);
+/* búsqueda automática de portadas */
+let imgAuto=false,picked="",st;
+async function find(q){try{const r=await fetch(`${API}?search=${encodeURIComponent(q)}`);return (await r.json()).results||[]}catch{return[]}}
+$("n").oninput=()=>{
+  clearTimeout(st);const q=$("n").value.trim();
+  if(imgAuto&&q!==picked){img="";imgAuto=false;setPrev()}
+  if(q.length<2){$("sug").textContent="";return}
+  st=setTimeout(async()=>{
+    const res=await find(q),s=$("sug");s.textContent="";
+    res.forEach(g=>{
+      const b=document.createElement("button");b.type="button";b.className="sg";
+      const i=document.createElement("span");i.className="th";i.style.backgroundImage=bg(g.image);
+      const t=document.createElement("span");t.textContent=g.name;b.append(i,t);
+      b.onclick=()=>{$("n").value=g.name;picked=g.name;img=g.image;imgAuto=true;$("url").value="";$("f").value="";setPrev();s.textContent=""};
+      s.append(b);
+    });
+  },350);
+};
 load();
 </script>
 </body>
