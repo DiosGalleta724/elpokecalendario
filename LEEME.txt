@@ -1,0 +1,7 @@
+DESPLIEGUE EN NETLIFY
+1. Sube esta carpeta completa a GitHub y conéctala a Netlify (o usa: netlify deploy --prod).
+   (Arrastrar en Netlify Drop NO instala la función, y sin ella no se guardan los cambios.)
+2. Listo. Acceso admin por defecto: usuario AdminUser724 (la contraseña está en netlify/functions/calendar.mjs).
+   Recomendado: crea en Netlify las variables ADMIN_USER y ADMIN_PASS; si existen, tienen prioridad
+   y puedes borrar la contraseña del código.
+USO: el botón oculto es un engranaje casi invisible abajo a la derecha (se ve al pasar el ratón).
