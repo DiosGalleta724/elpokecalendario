@@ -42,11 +42,34 @@ async function searchGames(q) {
   })) };
 }
 
+// ¿Está en directo? Twitch API si hay claves; si no, decapi.me (sin claves)
+async function isLive(login) {
+  if (process.env.TWITCH_CLIENT_ID && process.env.TWITCH_CLIENT_SECRET) {
+    try {
+      const r = await fetch(`https://api.twitch.tv/helix/streams?user_login=${login}`,
+        { headers: { "Client-Id": process.env.TWITCH_CLIENT_ID, Authorization: `Bearer ${await twitchToken()}` } });
+      const j = await r.json();
+      if (r.ok) return (j.data || []).some((s) => s.type === "live");
+    } catch {}
+  }
+  try {
+    const r = await fetch(`https://decapi.me/twitch/uptime/${login}`);
+    const t = await r.text();
+    return r.ok && /\d+\s*(second|minute|hour|day|week)/i.test(t);
+  } catch { return false; }
+}
+
 export default async (req) => {
   const store = getStore("calendar");
 
   if (req.method === "GET") {
     const sp = new URL(req.url).searchParams;
+    if (sp.get("live")) {
+      const live = await isLive("nuriapikotre");
+      return new Response(JSON.stringify({ live }), {
+        headers: { "Content-Type": "application/json", "Cache-Control": "public, max-age=20" },
+      });
+    }
     const q = (sp.get("search") || "").trim().slice(0, 60);
     if (q) {
       try { return json(await searchGames(q)); } catch { return json({ source: "none", results: [] }); }
@@ -73,12 +96,13 @@ export default async (req) => {
       const key = `m-${b.month}`;
       const data = (await store.get(key, { type: "json" })) || {};
       if (b.entry) {
-        const name = String(b.entry.name || "").slice(0, 60);
+        const title = String(b.entry.title || "").slice(0, 80);
+        const game = String(b.entry.game || "").slice(0, 60);
         const image = String(b.entry.image || "");
         if (image.length > 200000) return json({ error: "Imagen demasiado grande" }, 413);
         const time = String(b.entry.time || "").slice(0, 10);
         const desc = String(b.entry.desc || "").slice(0, 400);
-        data[b.day] = { name, image, time, desc };
+        data[b.day] = { title, game, image, time, desc };
       } else {
         delete data[b.day];
       }
