@@ -39,6 +39,8 @@ color:var(--txt);font-family:var(--body);display:flex;flex-direction:column;padd
 .day.live-now:hover{border-color:#ff2b2b;box-shadow:0 0 0 2px #ff2b2b inset,0 14px 44px #ff2b2bbb}
 @keyframes livepulse{50%{box-shadow:0 0 0 2px #ff2b2b inset,0 0 46px #ff2b2bcc}}
 a.btn{text-decoration:none;display:inline-block}
+.cpick{display:grid;gap:8px}.cpick .btn{text-align:center}
+.cnote{color:var(--mut);font-size:.8rem;margin-top:12px;line-height:1.4}
 #cadd{display:none;align-items:center;gap:6px}
 .btn.r{background:linear-gradient(90deg,#e11d2e,#ff5a5a);color:#fff;box-shadow:0 0 18px #ff2b2b88}
 #cgame{display:none;background:#7c3aed40;border:1px solid #a78bfa66;border-radius:99px;padding:3px 12px;font-weight:800;font-size:.85rem;margin:0 8px 10px 0}
@@ -124,6 +126,17 @@ input[type=file]{width:100%;color:var(--mut);font-size:.8rem}
     <div id="cname"></div><div id="cgame"></div><div id="ctime"></div><div id="cdesc"></div>
     <div class="row"><button class="btn" id="cadd" title="Añadir a mi calendario o crear recordatorio"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="17" rx="3"/><path d="M8 2v4M16 2v4M3 9h18M12 12v6M9 15h6"/></svg>Añadir a mi calendario</button><a class="btn r" id="cgo" href="https://www.twitch.tv/nuriapikotre" target="_blank" rel="noopener" style="display:none">🔴 Ir al directo</a><button class="btn p" id="cedit" style="display:none">✏️ Editar</button><button class="btn" id="cclose">Cerrar</button></div>
   </div>
+</dialog>
+
+<dialog id="calpick">
+  <h2>📅 Añadir a mi calendario</h2>
+  <div class="cpick">
+    <a class="btn p" id="cg" target="_blank" rel="noopener">Google Calendar</a>
+    <a class="btn" id="co" target="_blank" rel="noopener">Outlook</a>
+    <button class="btn" id="ci">Apple / otros (archivo .ics)</button>
+  </div>
+  <p class="cnote">Google y Outlook abren el evento ya rellenado: solo tienes que pulsar <b>Guardar</b>. El aviso será el que tengas por defecto en tu calendario.</p>
+  <div class="row"><button class="btn" id="cpx">Cerrar</button></div>
 </dialog>
 
 <dialog id="login">
@@ -338,7 +351,29 @@ function downloadICS(d,it){
   a.href=URL.createObjectURL(new Blob([L.map(fold).join("\r\n")+"\r\n"],{type:"text/calendar;charset=utf-8"}));
   a.download=`directo-${key()}-${z(d)}.ics`;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),3000);
 }
-$("cadd").onclick=()=>{const it=data[editDay];if(it)downloadICS(editDay,it)};
+function evData(d,it){
+  const title=it.title??it.name??"",ga=it.game||"",url="https://www.twitch.tv/nuriapikotre";
+  const text="🔴 Directo de NuriaPikotre"+(title||ga?": "+(title||ga):"");
+  const details=[ga&&"Juego: "+ga,it.desc,url].filter(Boolean).join("\n");
+  if(it.time){const [h,m]=it.time.split(":").map(Number),st=madrid(cur.y,cur.m,d,h,m);return{text,details,url,allDay:false,st,en:new Date(+st+2*36e5)}}
+  const n=new Date(cur.y,cur.m,d+1);
+  return{text,details,url,allDay:true,a:`${cur.y}-${z(cur.m+1)}-${z(d)}`,b:`${n.getFullYear()}-${z(n.getMonth()+1)}-${z(n.getDate())}`};
+}
+const qs=o=>Object.entries(o).map(([k,v])=>k+"="+encodeURIComponent(v)).join("&");
+const googleURL=e=>"https://calendar.google.com/calendar/render?"+qs({action:"TEMPLATE",text:e.text,details:e.details,location:e.url,
+  dates:e.allDay?e.a.replace(/-/g,"")+"/"+e.b.replace(/-/g,""):fmtU(e.st)+"/"+fmtU(e.en)});
+const outlookURL=e=>{
+  const iso=t=>t.toISOString().slice(0,19)+"Z",p={path:"/calendar/action/compose",rru:"addevent",subject:e.text,body:e.details,location:e.url};
+  if(e.allDay){p.allday="true";p.startdt=e.a;p.enddt=e.b}else{p.startdt=iso(e.st);p.enddt=iso(e.en)}
+  return "https://outlook.live.com/calendar/0/deeplink/compose?"+qs(p);
+};
+$("cadd").onclick=()=>{
+  const it=data[editDay];if(!it)return;const e=evData(editDay,it);
+  $("cg").href=googleURL(e);$("co").href=outlookURL(e);$("calpick").showModal();
+};
+$("cg").onclick=$("co").onclick=()=>$("calpick").close();
+$("ci").onclick=()=>{downloadICS(editDay,data[editDay]);$("calpick").close()};
+$("cpx").onclick=()=>$("calpick").close();
 
 let isLive=false;const live=$("live");
 function applyLive(){const d=document.querySelector(".day.today");if(d)d.classList.toggle("live-now",isLive)}
